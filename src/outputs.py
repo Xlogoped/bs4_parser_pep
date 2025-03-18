@@ -25,7 +25,7 @@ def control_output(results, cli_args):
 def default_output(results):
     # Печатаем список results построчно.
     for row in results:
-        print(*row)    
+        print(*row)
 
 
 def pretty_output(results):
@@ -45,21 +45,21 @@ def file_output(results, cli_args):
     results_dir = BASE_DIR / 'results'
     results_dir.mkdir(exist_ok=True)
 
-    # Отсюда начинается новый код. 
+    # Отсюда начинается новый код.
     # Получаем режим работы парсера из аргументов командной строки.
     parser_mode = cli_args.mode
     # Получаем текущие дату и время.
     now = dt.datetime.now()
-    # Сохраняем текущие дату-время в указанном формате. 
+    # Сохраняем текущие дату-время в указанном формате.
     # Результат будет выглядеть вот так: 2021-06-18_07-40-41.
     now_formatted = now.strftime(DATETIME_FORMAT)
-    # Собираем имя файла из полученных переменных: 
+    # Собираем имя файла из полученных переменных:
     # «режим работы программы» + «дата и время записи» + формат (.csv).
     file_name = f'{parser_mode}_{now_formatted}.csv'
     # Получаем абсолютный путь к файлу с результатами.
     file_path = results_dir / file_name
 
-    # Через контекстный менеджер открываем файл по сформированному ранее пути 
+    # Через контекстный менеджер открываем файл по сформированному ранее пути
     # в режиме записи 'w', в нужной кодировке utf-8.
     with open(file_path, 'w', encoding='utf-8') as f:
         # Создаём «объект записи» writer.
