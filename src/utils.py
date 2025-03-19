@@ -1,6 +1,7 @@
 import logging
 
 from requests import RequestException
+from bs4 import BeautifulSoup
 
 from exceptions import ParserFindTagException
 
@@ -17,7 +18,6 @@ def get_response(session, url):
         )
 
 
-# Перехват ошибки поиска тегов.
 def find_tag(soup, tag, attrs=None):
     searched_tag = soup.find(tag, attrs=(attrs or {}))
     if searched_tag is None:
@@ -25,3 +25,11 @@ def find_tag(soup, tag, attrs=None):
         logging.error(error_msg, stack_info=True)
         raise ParserFindTagException(error_msg)
     return searched_tag
+
+
+def fetch_soup(session, url):
+    """Загружает страницу и возвращает объект BeautifulSoup."""
+    response = get_response(session, url)
+    if response is None:
+        return None
+    return BeautifulSoup(response.text, features="lxml")

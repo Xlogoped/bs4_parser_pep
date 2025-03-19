@@ -26,3 +26,7 @@ STATUS_COUNT_TABLE = {
     'Draft': 0,
     'Total': 0
 }
+LOG_FORMAT = '"%(asctime)s - [%(levelname)s] - %(message)s"'
+DT_FORMAT = '%d.%m.%Y %H:%M:%S'
+LOG_MAX_BYTES = 10 ** 6
+LOG_BACKUP_COUNT = 5

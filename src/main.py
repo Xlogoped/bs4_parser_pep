@@ -10,75 +10,77 @@ from configs import configure_argument_parser, configure_logging
 from constants import (BASE_DIR, EXPECTED_STATUS, MAIN_DOC_URL,
                        PEP_MAIN_URL, STATUS_COUNT_TABLE)
 from outputs import control_output
-from utils import find_tag, get_response
+from utils import find_tag, get_response, fetch_soup
+from exceptions import CustomParsingError
 
 
 def whats_new(session):
-    """Парсит страницу 'What's new' и
-    собирает информацию о новых версиях Python."""
-
-    whats_new_url = urljoin(MAIN_DOC_URL, 'whatsnew/')
-    response = get_response(session, whats_new_url)
-    if response is None:
+    """Парсит страницу 'What's new' и собирает
+      информацию о новых версиях Python."""
+    whats_new_url = urljoin(MAIN_DOC_URL, "whatsnew/")
+    soup = fetch_soup(session, whats_new_url)
+    if soup is None:
         return
-    soup = BeautifulSoup(response.text, features='lxml')
-    main_div = find_tag(
-        soup, 'section', attrs={'id': 'what-s-new-in-python'}
-    )
-    div_with_ul = find_tag(
-        main_div, 'div', attrs={'class': 'toctree-wrapper'}
-    )
-    sections_by_python = div_with_ul.find_all(
-        'li', attrs={'class': 'toctree-l1'}
-    )
-    results = [('Ссылка на статью', 'Заголовок', 'Редактор, автор')]
-    for section in tqdm(sections_by_python):
-        version_a_tag = find_tag(section, 'a')
-        href = version_a_tag['href']
-        version_link = urljoin(whats_new_url, href)
 
-        response = get_response(session, version_link)
-        if response is None:
+    try:
+        main_div = find_tag(
+            soup, "section", attrs={"id": "what-s-new-in-python"})
+        div_with_ul = find_tag(
+            main_div, "div", attrs={"class": "toctree-wrapper"})
+        sections_by_python = div_with_ul.find_all(
+            "li", attrs={"class": "toctree-l1"})
+    except CustomParsingError:
+        logging.error("Ошибка парсинга главной страницы 'What's new'")
+        return
+
+    results = [("Ссылка на статью", "Заголовок", "Редактор, автор")]
+    for section in tqdm(sections_by_python, desc="Парсинг нововведений"):
+        version_a_tag = find_tag(section, "a")
+        version_link = urljoin(whats_new_url, version_a_tag["href"])
+
+        soup = fetch_soup(session, version_link)
+        if soup is None:
             continue
-        soup = BeautifulSoup(response.text, features='lxml')
-        h1 = find_tag(soup, 'h1')
-        dl = find_tag(soup, 'dl')
-        dl_text = dl.text.replace('\n', ' ')
-        results.append(
-            (version_link, h1.text, dl_text)
-        )
+
+        try:
+            h1 = find_tag(soup, "h1")
+            dl = find_tag(soup, "dl")
+        except CustomParsingError:
+            logging.error(f"Ошибка парсинга страницы {version_link}")
+            continue
+
+        results.append((version_link, h1.text, dl.text.replace("\n", " ")))
     return results
 
 
 def latest_versions(session):
     """Парсит сайт и получает список последних версий Python и их статусы."""
-
-    response = get_response(session, MAIN_DOC_URL)
-    if response is None:
+    soup = fetch_soup(session, MAIN_DOC_URL)
+    if soup is None:
         return
-    soup = BeautifulSoup(response.text, features='lxml')
-    sidebar = find_tag(
-        soup, 'div', attrs={'class': 'sphinxsidebarwrapper'}
-    )
-    ul_tags = sidebar.find_all('ul')
+
+    try:
+        sidebar = find_tag(
+            soup, "div", attrs={"class": "sphinxsidebarwrapper"})
+        ul_tags = sidebar.find_all("ul")
+    except CustomParsingError:
+        logging.error("Ошибка парсинга боковой панели с версиями Python")
+        return
+
     for ul in ul_tags:
-        if 'All versions' in ul.text:
-            a_tags = ul.find_all('a')
+        if "All versions" in ul.text:
+            a_tags = ul.find_all("a")
             break
     else:
-        raise Exception('Ничего не нашлось')
-    results = [('Ссылка на документацию', 'Версия', 'Статус')]
-    pattern = r'Python (?P<version>\d\.\d+) \((?P<status>.*)\)'
+        raise CustomParsingError("Не удалось найти список версий Python")
+
+    results = [("Ссылка на документацию", "Версия", "Статус")]
+    pattern = r"Python (?P<version>\d\.\d+) \((?P<status>.*)\)"
     for a_tag in a_tags:
-        link = a_tag['href']
         text_match = re.search(pattern, a_tag.text)
-        if text_match is not None:
-            version, status = text_match.groups()
-        else:
-            version, status = a_tag.text, ''
-        results.append(
-            (link, version, status)
-        )
+        version, status = text_match.groups() if text_match else (
+            a_tag.text, "")
+        results.append((a_tag["href"], version, status))
     return results
 
 
@@ -116,53 +118,60 @@ def download(session):
 
 
 def pep(session):
-    """Парсит все PEP-документы, сравнивает статусы и считает их количество."""
-
-    response = get_response(session, PEP_MAIN_URL)
-    if response is None:
+    """Парсит все PEP-документы, сравнивает
+    статусы и считает их количество."""
+    soup = fetch_soup(session, PEP_MAIN_URL)
+    if soup is None:
         return
-    soup = BeautifulSoup(response.text, features='lxml')
-    main_table = soup.find_all(
-        'table', attrs={'class': 'pep-zero-table docutils align-default'}
-    )
 
-    for table in tqdm(main_table):
-        table_body = find_tag(table, 'tbody')
-        sections_with_pep = table_body.find_all('tr')
+    main_table = soup.find_all(
+        "table", attrs={"class": "pep-zero-table docutils align-default"})
+    mismatches = []
+
+    for table in tqdm(main_table, desc="Парсинг PEP"):
+        table_body = find_tag(table, "tbody")
+        sections_with_pep = table_body.find_all("tr")
 
         for section in sections_with_pep:
             try:
-                preview_status_tag = section.find('abbr').text[1:]
+                preview_status_tag = section.find("abbr").text[1:]
             except AttributeError:
-                logging.exception(f'Возникла ошибка на {section}')
-            href_section = section.find(
-                'a', attrs={'class': 'pep reference internal'}
-            )
-            pep_href = href_section['href']
-            pep_link = urljoin(PEP_MAIN_URL, pep_href)
-            response = get_response(session, pep_link)
-            if response is None:
+                logging.exception(f"Ошибка при обработке {section}")
                 continue
 
-            soup = BeautifulSoup(response.text, features='lxml')
-            main_dl = find_tag(
-                soup, 'dl', attrs={'class': 'rfc2822 field-list simple'}
-            )
-            pre_status_section = main_dl.find(string=['Status']).parent
-            status = pre_status_section.find_next_sibling().text
+            href_section = section.find(
+                "a", attrs={"class": "pep reference internal"})
+            pep_link = urljoin(PEP_MAIN_URL, href_section["href"])
 
-            if status not in EXPECTED_STATUS[preview_status_tag]:
-                logging.info(
-                    f'Несовпадающие статусы: {pep_link}. '
-                    f'Статус в карточке: {status}. '
-                    f'Ожидаемый статус: {EXPECTED_STATUS[preview_status_tag]}.'
+            soup = fetch_soup(session, pep_link)
+            if soup is None:
+                continue
+
+            try:
+                main_dl = find_tag(
+                    soup, "dl", attrs={"class": "rfc2822 field-list simple"})
+                pre_status_section = main_dl.find(string=["Status"]).parent
+                status = pre_status_section.find_next_sibling().text
+            except AttributeError:
+                logging.error(f"Ошибка при извлечении статуса PEP {pep_link}")
+                continue
+
+            expected_status = EXPECTED_STATUS.get(preview_status_tag, [])
+            if status not in expected_status:
+                mismatches.append(
+                    f"Несовпадающие статусы: {pep_link}. "
+                    f"Статус в карточке: {status}. "
+                    f"Ожидаемый статус: {expected_status}."
                 )
                 continue
 
             STATUS_COUNT_TABLE[status] += 1
 
-    STATUS_COUNT_TABLE['Total'] = sum(STATUS_COUNT_TABLE.values())
-    result = [('Статус', 'Количество')]
+    if mismatches:
+        logging.warning("\n".join(mismatches))
+
+    STATUS_COUNT_TABLE["Total"] = sum(STATUS_COUNT_TABLE.values())
+    result = [("Статус", "Количество")]
     result.extend(STATUS_COUNT_TABLE.items())
     return result
 
