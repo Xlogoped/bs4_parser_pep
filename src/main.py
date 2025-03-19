@@ -117,9 +117,36 @@ def download(session):
     logging.info(f'Архив был загружен и сохранён: {archive_path}')
 
 
+def process_pep_page(session, pep_link, preview_status_tag):
+    """Загружает страницу PEP, извлекает
+      статус и проверяет его соответствие."""
+    soup = fetch_soup(session, pep_link)
+    if soup is None:
+        return None, None
+
+    try:
+        main_dl = find_tag(
+            soup, "dl", attrs={"class": "rfc2822 field-list simple"})
+        pre_status_section = main_dl.find(string=["Status"]).parent
+        status = pre_status_section.find_next_sibling().text.strip()
+    except AttributeError:
+        logging.error(f"Ошибка при извлечении статуса PEP {pep_link}")
+        return None, None
+
+    expected_status = EXPECTED_STATUS.get(preview_status_tag, [])
+    if status not in expected_status:
+        return status, (
+            f"Несовпадающие статусы: {pep_link}. "
+            f"Статус в карточке: {status}. "
+            f"Ожидаемый статус: {expected_status}."
+        )
+
+    return status, None
+
+
 def pep(session):
-    """Парсит все PEP-документы, сравнивает
-    статусы и считает их количество."""
+    """Парсит все PEP-документы, сравнивает статусы и считает их количество."""
+    logging.info("Начинаем парсинг PEP...")
     soup = fetch_soup(session, PEP_MAIN_URL)
     if soup is None:
         return
@@ -143,37 +170,21 @@ def pep(session):
                 "a", attrs={"class": "pep reference internal"})
             pep_link = urljoin(PEP_MAIN_URL, href_section["href"])
 
-            soup = fetch_soup(session, pep_link)
-            if soup is None:
+            status, mismatch = process_pep_page(
+                session, pep_link, preview_status_tag)
+
+            if mismatch:
+                mismatches.append(mismatch)
                 continue
 
-            try:
-                main_dl = find_tag(
-                    soup, "dl", attrs={"class": "rfc2822 field-list simple"})
-                pre_status_section = main_dl.find(string=["Status"]).parent
-                status = pre_status_section.find_next_sibling().text
-            except AttributeError:
-                logging.error(f"Ошибка при извлечении статуса PEP {pep_link}")
-                continue
-
-            expected_status = EXPECTED_STATUS.get(preview_status_tag, [])
-            if status not in expected_status:
-                mismatches.append(
-                    f"Несовпадающие статусы: {pep_link}. "
-                    f"Статус в карточке: {status}. "
-                    f"Ожидаемый статус: {expected_status}."
-                )
-                continue
-
-            STATUS_COUNT_TABLE[status] += 1
+            if status:
+                STATUS_COUNT_TABLE[status] += 1
 
     if mismatches:
         logging.warning("\n".join(mismatches))
 
     STATUS_COUNT_TABLE["Total"] = sum(STATUS_COUNT_TABLE.values())
-    result = [("Статус", "Количество")]
-    result.extend(STATUS_COUNT_TABLE.items())
-    return result
+    return [("Статус", "Количество")] + list(STATUS_COUNT_TABLE.items())
 
 
 MODE_TO_FUNCTION = {
