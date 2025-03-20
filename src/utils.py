@@ -37,7 +37,8 @@ def fetch_soup(session, url):
 
 
 def process_pep_page(session, pep_link, preview_status_tag):
-    """Загружает страницу PEP, извлекает статус и проверяет его соответствие."""
+    """Загружает страницу PEP, извлекает статус и
+    проверяет его соответствие."""
     soup = fetch_soup(session, pep_link)
     if soup is None:
         return None, f"Ошибка загрузки страницы: {pep_link}"

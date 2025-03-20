@@ -138,7 +138,8 @@ def pep(session):
             try:
                 preview_status_tag = section.find("abbr").text[1:]
             except AttributeError:
-                errors.append(f"Ошибка при обработке строки таблицы: {section}")
+                errors.append(
+                    f"Ошибка при обработке строки таблицы: {section}")
                 continue
 
             href_section = section.find(
