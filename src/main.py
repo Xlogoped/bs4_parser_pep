@@ -10,7 +10,7 @@ from configs import configure_argument_parser, configure_logging
 from constants import (BASE_DIR, EXPECTED_STATUS, MAIN_DOC_URL,
                        PEP_MAIN_URL, STATUS_COUNT_TABLE)
 from outputs import control_output
-from utils import find_tag, get_response, fetch_soup
+from utils import find_tag, get_response, fetch_soup, process_pep_page
 from exceptions import CustomParsingError
 
 
@@ -117,35 +117,9 @@ def download(session):
     logging.info(f'Архив был загружен и сохранён: {archive_path}')
 
 
-def process_pep_page(session, pep_link, preview_status_tag):
-    """Загружает страницу PEP, извлекает
-      статус и проверяет его соответствие."""
-    soup = fetch_soup(session, pep_link)
-    if soup is None:
-        return None, None
-
-    try:
-        main_dl = find_tag(
-            soup, "dl", attrs={"class": "rfc2822 field-list simple"})
-        pre_status_section = main_dl.find(string=["Status"]).parent
-        status = pre_status_section.find_next_sibling().text.strip()
-    except AttributeError:
-        logging.error(f"Ошибка при извлечении статуса PEP {pep_link}")
-        return None, None
-
-    expected_status = EXPECTED_STATUS.get(preview_status_tag, [])
-    if status not in expected_status:
-        return status, (
-            f"Несовпадающие статусы: {pep_link}. "
-            f"Статус в карточке: {status}. "
-            f"Ожидаемый статус: {expected_status}."
-        )
-
-    return status, None
-
-
 def pep(session):
-    """Парсит все PEP-документы, сравнивает статусы и считает их количество."""
+    """Парсит все PEP-документы, сравнивает
+    статусы и считает их количество."""
     logging.info("Начинаем парсинг PEP...")
     soup = fetch_soup(session, PEP_MAIN_URL)
     if soup is None:
@@ -154,6 +128,7 @@ def pep(session):
     main_table = soup.find_all(
         "table", attrs={"class": "pep-zero-table docutils align-default"})
     mismatches = []
+    errors = []
 
     for table in tqdm(main_table, desc="Парсинг PEP"):
         table_body = find_tag(table, "tbody")
@@ -163,22 +138,26 @@ def pep(session):
             try:
                 preview_status_tag = section.find("abbr").text[1:]
             except AttributeError:
-                logging.exception(f"Ошибка при обработке {section}")
+                errors.append(f"Ошибка при обработке строки таблицы: {section}")
                 continue
 
             href_section = section.find(
                 "a", attrs={"class": "pep reference internal"})
             pep_link = urljoin(PEP_MAIN_URL, href_section["href"])
 
-            status, mismatch = process_pep_page(
+            status, error_or_mismatch = process_pep_page(
                 session, pep_link, preview_status_tag)
 
-            if mismatch:
-                mismatches.append(mismatch)
+            if error_or_mismatch:
+                errors.append(error_or_mismatch) if status is None else (
+                    mismatches.append(error_or_mismatch))
                 continue
 
             if status:
                 STATUS_COUNT_TABLE[status] += 1
+
+    if errors:
+        logging.error("\n".join(errors))
 
     if mismatches:
         logging.warning("\n".join(mismatches))
