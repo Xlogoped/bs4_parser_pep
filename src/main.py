@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from tqdm import tqdm
 
 from configs import configure_argument_parser, configure_logging
-from constants import (BASE_DIR, EXPECTED_STATUS, MAIN_DOC_URL,
+from constants import (BASE_DIR, MAIN_DOC_URL,
                        PEP_MAIN_URL, STATUS_COUNT_TABLE)
 from outputs import control_output
 from utils import find_tag, get_response, fetch_soup, process_pep_page
